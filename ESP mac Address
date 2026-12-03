@@ -1,0 +1,34 @@
+// Core Wi-Fi library required to configure ESP32 radio modes (such as Station mode).
+#include <WiFi.h>
+// Low-level Espressif Wi-Fi driver API needed to read hardware MAC addresses directly.
+#include <esp_wifi.h>
+
+void setup() {
+  // Initialize USB serial communication so the MAC address can be viewed in Serial Monitor.
+  Serial.begin(115200);
+
+  // Switch the radio to Station (STA) mode so the STA interface is active and initialized;
+  // required before reading the STA MAC address and typical for ESP-NOW peer setup.
+  WiFi.mode(WIFI_STA);
+
+  // Short pause to allow the Wi-Fi stack to finish initializing before querying hardware info.
+  delay(500);
+
+  // Buffer to hold the 6-byte hardware MAC address (e.g., 24:6F:28:XX:YY:ZZ).
+  uint8_t mac[6];
+
+  // Fetch the Station interface MAC address into the 6-byte array.
+  esp_wifi_get_mac(WIFI_IF_STA, mac);
+
+  // Label the output before printing the formatted byte array.
+  Serial.print("Receiver MAC Address: ");
+
+  // Print each byte as two-digit uppercase hex in C-array syntax so it can be copied
+  // directly into an ESP-NOW peer configuration on a transmitter board.
+  Serial.printf("{0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X}\n",
+                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
+
+void loop() {
+  // Nothing needs to repeat; the MAC address is read and printed once during startup.
+}
