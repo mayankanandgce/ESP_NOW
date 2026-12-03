@@ -1,0 +1,75 @@
+// Espressif ESP-NOW wireless protocol library for low-latency, connectionless peer messaging.
+#include <esp_now.h>
+// Core ESP32 Wi-Fi library required to initialize the radio before starting ESP-NOW.
+#include <WiFi.h>
+
+// Hardware MAC address of the target Receiver ESP32; replace this placeholder with the actual
+// 6-byte MAC printed by the receiver sketch.
+uint8_t receiverMac[] = {0x24, 0x6F, 0x28, 0xAB, 0xCD, 0xEF};
+
+// Payload layout sent to the receiver; field order and types must match the Receiver's
+// struct byte-for-byte so incoming bytes map to the right fields.
+typedef struct struct_message {
+  int counter;    // Monotonically increasing packet sequence number.
+  bool ledState;  // Desired ON/OFF state sent to toggle the receiver's LED.
+} struct_message;
+
+// Holds the current packet values prepared and transmitted each cycle.
+struct_message outgoingData;
+
+// Configuration structure used to register the receiver MAC address and link settings as a peer.
+esp_now_peer_info_t peerInfo;
+
+// Callback triggered by the ESP-NOW stack after a transmission attempt completes, reporting
+// whether the receiver acknowledged the packet.
+void OnDataSent(const wifi_tx_info_t *info, esp_now_send_status_t status) {
+  // Print delivery outcome to Serial Monitor for link and packet-loss debugging.
+  Serial.print("Delivery Status: ");
+  Serial.println(status == ESP_NOW_SEND_SUCCESS ? "Success" : "Fail");
+}
+
+void setup() {
+  // Start serial output at 115200 baud to view transmission status logs.
+  Serial.begin(115200);
+
+  // Set radio to Station (STA) mode for ESP-NOW peer-to-peer communication.
+  WiFi.mode(WIFI_STA);
+
+  // Initialize ESP-NOW and stop setup if the radio/protocol stack fails to start.
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("Error initializing ESP-NOW");
+    return;
+  }
+
+  // Register OnDataSent so every outgoing packet reports back its delivery status.
+  esp_now_register_send_cb(OnDataSent);
+
+  // Copy the 6-byte receiver MAC address into the peer configuration struct.
+  memcpy(peerInfo.peer_addr, receiverMac, 6);
+
+  // Use channel 0 to stay on the current Wi-Fi channel (since no router AP connection is active).
+  peerInfo.channel = 0;
+
+  // Disable AES-CCMP encryption for simplicity; set to true if using a configured PMK/LMK key.
+  peerInfo.encrypt = false;
+
+  // Register the peer in ESP-NOW's peer table before sending unicast frames to it.
+  if (esp_now_add_peer(&peerInfo) != ESP_OK) {
+    Serial.println("Failed to add peer");
+    return;
+  }
+}
+
+void loop() {
+  // Increment the packet counter on each transmission cycle.
+  outgoingData.counter++;
+
+  // Flip the LED state boolean (true -> false -> true) so the receiver blinks each second.
+  outgoingData.ledState = !outgoingData.ledState;
+
+  // Transmit the struct bytes to the registered receiver MAC address.
+  esp_now_send(receiverMac, (uint8_t *) &outgoingData, sizeof(outgoingData));
+
+  // Wait 1000 ms (1 second) between transmissions; acceptable here since no other tasks run.
+  delay(1000);
+}
