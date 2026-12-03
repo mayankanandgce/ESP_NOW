@@ -1,0 +1,59 @@
+// Espressif ESP-NOW wireless protocol library for low-latency, connectionless peer messaging.
+#include <esp_now.h>
+// Core ESP32 Wi-Fi library required to initialize the radio before starting ESP-NOW.
+#include <WiFi.h>
+
+// GPIO pin connected to the onboard LED (GPIO 2 on most standard ESP32 DevKit boards).
+#define LED_PIN 2
+
+// Payload layout for incoming packets; field order and types must match the Sender
+// struct byte-for-byte so memory is interpreted accurately.
+typedef struct struct_message {
+  int counter;    // Sequential packet number sent by the transmitter.
+  bool ledState;  // Target ON/OFF state for the receiver's LED.
+} struct_message;
+
+// Destination struct where raw incoming packet bytes are copied before reading fields.
+struct_message incomingData;
+
+// Interrupt/event callback invoked automatically by the ESP-NOW stack whenever a packet arrives.
+void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+  // Copy raw payload bytes into incomingData up to the size of the struct to avoid buffer overruns.
+  memcpy(&incomingData, data, sizeof(incomingData));
+
+  // Log the received packet counter and decoded LED state to Serial Monitor for debugging.
+  Serial.print("Packet #");
+  Serial.print(incomingData.counter);
+  Serial.print(" | LED State: ");
+  Serial.println(incomingData.ledState ? "ON" : "OFF");
+
+  // Drive the LED pin to match the received boolean state (HIGH = ON, LOW = OFF).
+  digitalWrite(LED_PIN, incomingData.ledState);
+}
+
+void setup() {
+  // Start serial output at 115200 baud to inspect status messages and incoming packets.
+  Serial.begin(115200);
+
+  // Configure the LED pin as an output so it can be driven HIGH or LOW.
+  pinMode(LED_PIN, OUTPUT);
+
+  // Put the ESP32 in Station (STA) mode, which ESP-NOW uses for peer-to-peer transmission.
+  WiFi.mode(WIFI_STA);
+
+  // Initialize ESP-NOW and halt setup early if initialization fails.
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("Error initializing ESP-NOW");
+    return;
+  }
+
+  // Hook OnDataRecv into ESP-NOW so incoming packets trigger it automatically in the background.
+  esp_now_register_recv_cb(OnDataRecv);
+
+  // Confirm initialization succeeded and the node is listening for packets.
+  Serial.println("Receiver ready and waiting...");
+}
+
+void loop() {
+  // No polling needed; incoming ESP-NOW frames fire OnDataRecv asynchronously.
+}
